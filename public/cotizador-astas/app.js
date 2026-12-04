@@ -2460,7 +2460,45 @@ async function iniciarAppAutenticada(sessionUser) {
   enlazarEventosUI();
 }
 
+// ── AUTO-ACTUALIZACIÓN (DETECTA NUEVA VERSIÓN EN SERVIDOR Y RECARGA) ────────
+function iniciarAutoActualizacion() {
+  let versionActual = null;
+  let ultimoChequeo = 0;
+
+  async function verificarVersion(forzar = false) {
+    const ahora = Date.now();
+    if (!forzar && ahora - ultimoChequeo < 15000) return;
+    ultimoChequeo = ahora;
+    try {
+      const res = await fetch(`version.json?t=${ahora}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const nueva = String(data?.version || '').trim();
+      if (!nueva) return;
+      if (!versionActual) {
+        versionActual = nueva;
+        return;
+      }
+      if (nueva !== versionActual) {
+        versionActual = nueva;
+        try { guardarRespaldoLocal(); } catch (_) {}
+        window.location.reload();
+      }
+    } catch (_) {
+      // Sin red o archivo ausente: reintenta en el siguiente ciclo
+    }
+  }
+
+  verificarVersion(true);
+  setInterval(() => verificarVersion(false), 90000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') verificarVersion(false);
+  });
+  window.addEventListener('focus', () => verificarVersion(false));
+}
+
 async function boot() {
+  iniciarAutoActualizacion();
   const btnTogglePass = document.getElementById('btn-toggle-pass');
   btnTogglePass.addEventListener('click', () => {
     const inp = document.getElementById('auth-password');

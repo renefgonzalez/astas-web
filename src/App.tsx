@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import MetaPixelInit from './components/MetaPixelInit';
+import { useAutoUpdate } from './utils/useAutoUpdate';
 import { Layout } from './components/Layout';
 import Home from './pages/Home';
 import Mantenimiento from './pages/Mantenimiento';
@@ -15,6 +16,7 @@ import Pintura from './pages/Pintura';
 import Galeria from './pages/Galeria';
 
 export default function App() {
+  useAutoUpdate();
   return (
     <HelmetProvider>
       <MetaPixelInit />
