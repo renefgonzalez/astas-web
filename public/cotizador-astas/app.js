@@ -157,6 +157,20 @@ function fusionarInsumosFaltantes() {
         insumos[idx].costo_sin_iva = 550.00;
         insumos[idx].notas = m.notas;
       }
+    } else if (m.codigo === 'TUB-4C40') {
+      const idx = insumos.findIndex((i) => i.codigo === 'TUB-4C40');
+      if (idx >= 0 && Number(insumos[idx].costo_sin_iva) === 3215) {
+        insumos[idx] = normalizarInsumo({
+          ...insumos[idx],
+          nombre: m.nombre,
+          unidad: m.unidad,
+          costo_sin_iva: m.costo_sin_iva,
+          proveedor: m.proveedor,
+          notas: m.notas,
+          actualizado_en: ahora,
+        });
+        agregados.push(insumos[idx]);
+      }
     }
   });
   insumos = insumos.map(normalizarInsumo);
