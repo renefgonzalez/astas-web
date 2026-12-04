@@ -1267,28 +1267,52 @@ async function invocarSoporteIA({ modo, prompt, file }) {
     const { data: sessionData } = await sb.auth.getSession();
     const token = sessionData?.session?.access_token;
     if (token) {
-      for (const slug of ['quick-action', 'cotizador-astas-ai']) {
-        const resp = await fetch(`${SUPABASE_URL}/functions/v1/${slug}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-            apikey: SUPABASE_KEY,
-          },
-          body: JSON.stringify({
-            modo,
-            prompt,
-            catalogo: catalogoResumen,
-            ajustes,
-            archivoBase64,
-            archivoMime,
-          }),
-        });
-        if (resp.ok) {
-          const json = await resp.json();
-          if (json?.ok && json.data) return json.data;
+      const llamarEdge = async (modoEdge, promptEdge) => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 20000);
+        try {
+          for (const slug of ['quick-action', 'cotizador-astas-ai']) {
+            const resp = await fetch(`${SUPABASE_URL}/functions/v1/${slug}`, {
+              method: 'POST',
+              signal: ctrl.signal,
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+                apikey: SUPABASE_KEY,
+              },
+              body: JSON.stringify({
+                modo: modoEdge,
+                prompt: promptEdge,
+                catalogo: catalogoResumen,
+                ajustes,
+                archivoBase64,
+                archivoMime,
+              }),
+            });
+            if (resp.ok) {
+              const json = await resp.json();
+              if (json?.ok && json.data) return json.data;
+            }
+            if (resp.status !== 404) break;
+          }
+        } finally {
+          clearTimeout(timer);
         }
-        if (resp.status !== 404) break;
+        return null;
+      };
+
+      const dataEdge = await llamarEdge(modo, prompt);
+      if (dataEdge) {
+        if (modo !== 'agregar_partida' || (Array.isArray(dataEdge.partidas) && dataEdge.partidas.length > 0)) {
+          return dataEdge;
+        }
+        // Si la Edge Function desplegada aún es la versión previa (cayó en modo auditor sin partidas),
+        // reintentamos con 'armar_cotizacion' acotado a solo la partida solicitada:
+        const promptAcotado = `INSTRUCCIÓN ESTRICTA: Cotiza ÚNICAMENTE esta partida adicional puntual (NO agregues astas completas ni otras partidas que no se pidieron): ${prompt}`;
+        const dataFallbackEdge = await llamarEdge('armar_cotizacion', promptAcotado);
+        if (dataFallbackEdge && Array.isArray(dataFallbackEdge.partidas) && dataFallbackEdge.partidas.length > 0) {
+          return dataFallbackEdge;
+        }
       }
     }
   } catch (_) {
@@ -2237,7 +2261,12 @@ function enlazarEventosUI() {
       fb.textContent = `✓ ${r.resumen_ia || 'Cotización armada. Revisa los montos y descarga o envía el PDF por WhatsApp.'}`;
       mostrarToast('¡Cotización armada!');
     } catch (err) {
-      mostrarToast(err.message || 'Error al consultar IA');
+      const msg = err?.message || 'Error al consultar IA';
+      if (fb) {
+        fb.hidden = false;
+        fb.textContent = `⚠ ${msg}`;
+      }
+      mostrarToast(msg);
     } finally {
       btn.disabled = false;
       btn.textContent = textoOriginal;
