@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es-MX">
 <head>
   <meta charset="UTF-8" />
@@ -12,7 +12,7 @@
   <link rel="icon" href="assets/favicon.ico" />
   <link rel="apple-touch-icon" href="assets/icon-astas.jpg" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=20261204a" />
+  <link rel="stylesheet" href="styles.css?v=20261204-094722" />
 </head>
 <body>
 
@@ -109,7 +109,8 @@
           <textarea id="ai-street-prompt" rows="2" placeholder="Escribe o toca 🎙️ Dictar para armar toda la cotización en segundos..."></textarea>
         </div>
         <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.65rem;">
-          <button type="button" class="btn btn-primary" id="btn-ai-armar">⚡ Armar Cotización con IA</button>
+          <button type="button" class="btn btn-primary" id="btn-ai-armar">⚡ Cotización completa</button>
+          <button type="button" class="btn btn-dark" id="btn-ai-agregar-partida" title="Cotiza solo lo nuevo que pediste y lo suma a tus partidas actuales sin borrar nada">➕ Agregar partida adicional</button>
           <button type="button" class="btn btn-secondary" id="btn-voz-dictar">🎙️ Dictar por voz</button>
           <button type="button" class="btn btn-secondary" id="btn-ai-limpiar" title="Borrar todo lo escrito en el cuadro">🧹 Borrar texto</button>
         </div>
@@ -845,9 +846,9 @@
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
 
-  <script src="config.js?v=20261204a"></script>
-  <script src="datos-base.js?v=20261204a"></script>
-  <script src="pdf-generator.js?v=20261204a"></script>
-  <script src="app.js?v=20261204a"></script>
+  <script src="config.js?v=20261204-094722"></script>
+  <script src="datos-base.js?v=20261204-094722"></script>
+  <script src="pdf-generator.js?v=20261204-094722"></script>
+  <script src="app.js?v=20261204-094722"></script>
 </body>
 </html>

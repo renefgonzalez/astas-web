@@ -1313,6 +1313,9 @@ async function invocarSoporteIA({ modo, prompt, file }) {
   if (modo === 'armar_cotizacion') {
     return motorIngenieriaLocalCalle(prompt);
   }
+  if (modo === 'agregar_partida') {
+    return motorPartidaAdicionalLocal(prompt);
+  }
 
   throw new Error(
     'Para leer imágenes/PDF con IA, despliega la función cotizador-astas-ai en Supabase o pega tu clave Gemini en la pestaña ⚙️ Ajustes.'
@@ -1323,6 +1326,8 @@ async function invocarGeminiDirectoDispositivo({ localKey, modo, prompt, catalog
   let instruccion = '';
   if (modo === 'armar_cotizacion') {
     instruccion = `Eres el cotizador de "Astas y Mantenimiento" (Chalco, Edo. Méx.). Usa PRIMERO los costos reales del catálogo de René y la IA solo como soporte. Factor default ${ajustes.factor_default || 3.5}. Identifica tipo_cotizacion entre: "venta_asta" (fabricación asta completa), "mantenimiento" (cambio de cable, carretillas, poleas, pintura, mantenimiento), "sistema_izaje" (motor eléctrico, malacate/matraca) o "articulo" (pura bandera por metros, asta escolta, refacción suelta). Devuelve SOLO JSON con: tipo_cotizacion, subtipo_servicio, titulo_proyecto, cliente_nombre, cliente_empresa, cliente_ciudad, material_principal, tipo_pintura, color_acabado, tiempo_entrega, partidas:[{categoria,concepto,descripcion,cantidad,unidad,costo_unitario_directo,factor,precio_unitario_venta,es_estimado_ia,nota_interna}], viaje:{activo,destino,km_redondos,casetas_total,personas,dias,noches_hotel,costo_hotel_noche,factor_viaje,modo_cobro}, clausulas_sugeridas:{cimentacion_canastilla,no_incluye_flete,no_incluye_grua,requiere_trifasica}, resumen_ia.`;
+  } else if (modo === 'agregar_partida') {
+    instruccion = `Eres el cotizador de "Astas y Mantenimiento" (Chalco, Edo. Méx.). René ya tiene partidas cargadas y te pide SOLO una o más partidas adicionales independientes (ej. mano de obra, instalación, flete, grúa, pintura o concepto puntual). NO armes toda la cotización. Usa primero catálogo real y parámetros de René (oficial $${ajustes.sueldo_oficial_dia || 1000}/día, ayudante $${ajustes.sueldo_ayudante_dia || 600}/día, comida $${ajustes.comida_persona_dia || 250}/persona/día, factor default ${ajustes.factor_default || 3.5}; mano de obra pura factor 2.0-2.5). Devuelve SOLO JSON: {partidas:[{categoria,concepto,descripcion,cantidad,unidad,costo_unitario_directo,factor,precio_unitario_venta,es_estimado_ia,nota_interna}], resumen_ia}.`;
   } else if (modo === 'actualizar_acero') {
     instruccion = `Extrae precios de acero/herrajes SIN IVA (si traen IVA 16% divide entre 1.16). Empareja con códigos del catálogo de René si existen. Devuelve SOLO JSON: {proveedor_detectado, resumen, materiales:[{codigo,categoria,nombre,unidad,costo_sin_iva,notas}]}.`;
   } else {
@@ -1627,6 +1632,87 @@ function cambiarPestana(tabId) {
 }
 
 // ── ENLAZAR EVENTOS DE INTERFAZ ──────────────────────────────────────────────
+function motorPartidaAdicionalLocal(texto) {
+  const t = (texto || '').toLowerCase();
+  const esManoObra = /mano\s*de\s*obra|instalaci[oó]n|montaje|cuadrilla|jornada|t[eé]cnico/.test(t);
+  const esGrua = /gr[uú]a|maniobra|izaje\s*pesado/.test(t);
+  const esFlete = /flete|env[ií]o|traslado|transporte/.test(t);
+
+  if (esManoObra && !t.includes('asta completa')) {
+    const mDias = t.match(/(\d+)\s*d[ií]as?/i);
+    const mPers = t.match(/(\d+)\s*(?:personas?|t[eé]cnicos?|trabajadores?|oficiales?)/i);
+    const dias = mDias ? Math.max(1, Number(mDias[1])) : 1;
+    const personas = mPers ? Math.max(1, Number(mPers[1])) : 2;
+    const oficial = Number(ajustes.sueldo_oficial_dia) || 1000;
+    const ayudante = Number(ajustes.sueldo_ayudante_dia) || 600;
+    const comida = Number(ajustes.comida_persona_dia) || 250;
+    const nominaDia = oficial + Math.max(0, personas - 1) * ayudante + personas * comida;
+    const costo = +(nominaDia * dias).toFixed(2);
+    const factor = 2.0;
+    return {
+      partidas: [{
+        categoria: 'Instalación',
+        concepto: 'Mano de Obra Especializada en Sitio',
+        descripcion: `- Cuadrilla de ${personas} técnico(s) especializado(s) durante ${dias} día(s) de trabajo\n- Incluye herramienta menor, equipo de seguridad EPP y maniobras de ajuste\n- No incluye obra civil ni renta de grúa salvo especificación`,
+        cantidad: 1,
+        unidad: 'servicio',
+        costo_unitario_directo: costo,
+        factor,
+        precio_unitario_venta: +(costo * factor).toFixed(2),
+        es_estimado_ia: true,
+        nota_interna: `Nómina local (${personas} pers × ${dias} día(s) con comidas) × ${factor}`,
+      }],
+      resumen_ia: `Partida adicional de mano de obra calculada (${personas} persona(s), ${dias} día(s)) y agregada sin borrar las anteriores.`,
+    };
+  }
+
+  if (esGrua) {
+    const costo = 6500;
+    const factor = 1.35;
+    return {
+      partidas: [{
+        categoria: 'Instalación',
+        concepto: 'Servicio de Grúa y Maniobra de Izaje',
+        descripcion: '- Renta de grúa articulada / telescópica con operador certificado\n- Maniobras de descarga, izaje vertical y posicionamiento sobre anclas',
+        cantidad: 1,
+        unidad: 'servicio',
+        costo_unitario_directo: costo,
+        factor,
+        precio_unitario_venta: +(costo * factor).toFixed(2),
+        es_estimado_ia: true,
+        nota_interna: 'Estimado base maniobra grúa (confirmar tonelaje y horas)',
+      }],
+      resumen_ia: 'Partida adicional de grúa y maniobra agregada sin borrar las anteriores (confirma renta real).',
+    };
+  }
+
+  if (esFlete) {
+    const costo = 2800;
+    const factor = 1.35;
+    return {
+      partidas: [{
+        categoria: 'Instalación',
+        concepto: 'Flete y Traslado de Materiales desde Chalco, Edo. Méx.',
+        descripcion: '- Traslado especializado de tubería estructural y herrajes hasta obra\n- Carga en planta y descarga a pie de camión',
+        cantidad: 1,
+        unidad: 'servicio',
+        costo_unitario_directo: costo,
+        factor,
+        precio_unitario_venta: +(costo * factor).toFixed(2),
+        es_estimado_ia: true,
+        nota_interna: 'Estimado base flete local/metropolitano (ajustar según km)',
+      }],
+      resumen_ia: 'Partida adicional de flete agregada sin borrar las anteriores.',
+    };
+  }
+
+  const base = motorIngenieriaLocalCalle(texto);
+  return {
+    partidas: base.partidas || [],
+    resumen_ia: `Partida(s) adicional(es) agregada(s) al final sin borrar tus partidas anteriores.`,
+  };
+}
+
 function enlazarEventosUI() {
   // Navegación pestañas
   document.querySelectorAll('#main-tabs .tab-btn').forEach((btn) => {
@@ -2071,20 +2157,52 @@ function enlazarEventosUI() {
     box.focus();
   });
 
-  // Armar cotización rápida con Soporte IA
-  document.getElementById('btn-ai-armar').addEventListener('click', async () => {
+  function normalizarPartidaIA(p) {
+    const costo = Number(p.costo_unitario_directo) || 0;
+    const fac = Number(p.factor) || Number(ajustes.factor_default) || 3.5;
+    const venta = Number(p.precio_unitario_venta) || +(costo * fac).toFixed(2);
+    return {
+      id: uid(),
+      categoria: p.categoria || 'Fabricación',
+      concepto: p.concepto || 'Partida',
+      descripcion: p.descripcion || '',
+      cantidad: Number(p.cantidad) || 1,
+      unidad: p.unidad || 'pieza',
+      costo_unitario_directo: costo,
+      factor: fac,
+      precio_unitario_venta: venta,
+      es_estimado_ia: !!p.es_estimado_ia,
+      nota_interna: p.nota_interna || '',
+    };
+  }
+
+  async function ejecutarAsistenteIA({ modo, btnId, textoOriginal, textoCargando }) {
     const prompt = document.getElementById('ai-street-prompt').value.trim();
     if (!prompt) {
-      mostrarToast('Escribe o dicta primero lo que te pidió el cliente');
+      mostrarToast('Escribe o dicta primero lo que necesitas cotizar');
       return;
     }
-    const btn = document.getElementById('btn-ai-armar');
+    const btn = document.getElementById(btnId);
     const fb = document.getElementById('ai-street-feedback');
     btn.disabled = true;
-    btn.textContent = '⏳ Calculando con tus precios...';
+    btn.textContent = textoCargando;
 
     try {
-      const r = await invocarSoporteIA({ modo: 'armar_cotizacion', prompt });
+      const r = await invocarSoporteIA({ modo, prompt });
+      const nuevasPartidas = Array.isArray(r.partidas) ? r.partidas.map(normalizarPartidaIA) : [];
+
+      if (modo === 'agregar_partida') {
+        if (!nuevasPartidas.length) {
+          throw new Error('La IA no devolvió partidas nuevas. Intenta describir el concepto con más detalle.');
+        }
+        cotActual.partidas = [...(cotActual.partidas || []), ...nuevasPartidas];
+        volcarCotizacionAInputs();
+        fb.hidden = false;
+        fb.textContent = `✓ ${r.resumen_ia || `Se agregaron ${nuevasPartidas.length} partida(s) adicional(es) sin borrar las anteriores.`}`;
+        mostrarToast(`¡${nuevasPartidas.length} partida(s) agregada(s)!`);
+        return;
+      }
+
       if (r.tipo_cotizacion) cotActual.tipo_cotizacion = r.tipo_cotizacion;
       if (r.subtipo_servicio) cotActual.subtipo_servicio = r.subtipo_servicio;
       if (r.titulo_proyecto) cotActual.titulo_proyecto = r.titulo_proyecto;
@@ -2096,25 +2214,8 @@ function enlazarEventosUI() {
       if (r.color_acabado) cotActual.color_acabado = r.color_acabado;
       if (r.tiempo_entrega) cotActual.tiempo_entrega = r.tiempo_entrega;
 
-      if (Array.isArray(r.partidas) && r.partidas.length) {
-        cotActual.partidas = r.partidas.map((p) => {
-          const costo = Number(p.costo_unitario_directo) || 0;
-          const fac = Number(p.factor) || Number(ajustes.factor_default) || 3.5;
-          const venta = Number(p.precio_unitario_venta) || +(costo * fac).toFixed(2);
-          return {
-            id: uid(),
-            categoria: p.categoria || 'Fabricación',
-            concepto: p.concepto || 'Partida',
-            descripcion: p.descripcion || '',
-            cantidad: Number(p.cantidad) || 1,
-            unidad: p.unidad || 'pieza',
-            costo_unitario_directo: costo,
-            factor: fac,
-            precio_unitario_venta: venta,
-            es_estimado_ia: !!p.es_estimado_ia,
-            nota_interna: p.nota_interna || '',
-          };
-        });
+      if (nuevasPartidas.length) {
+        cotActual.partidas = nuevasPartidas;
       }
 
       if (r.viaje && typeof r.viaje.activo === 'boolean') {
@@ -2136,12 +2237,31 @@ function enlazarEventosUI() {
       fb.textContent = `✓ ${r.resumen_ia || 'Cotización armada. Revisa los montos y descarga o envía el PDF por WhatsApp.'}`;
       mostrarToast('¡Cotización armada!');
     } catch (err) {
-      mostrarToast(err.message || 'Error al armar cotización');
+      mostrarToast(err.message || 'Error al consultar IA');
     } finally {
       btn.disabled = false;
-      btn.textContent = '⚡ Armar Cotización con IA';
+      btn.textContent = textoOriginal;
     }
-  });
+  }
+
+  // Armar cotización completa o agregar partida adicional con Soporte IA
+  document.getElementById('btn-ai-armar').addEventListener('click', () =>
+    ejecutarAsistenteIA({
+      modo: 'armar_cotizacion',
+      btnId: 'btn-ai-armar',
+      textoOriginal: '⚡ Cotización completa',
+      textoCargando: '⏳ Armado completo...',
+    })
+  );
+
+  document.getElementById('btn-ai-agregar-partida').addEventListener('click', () =>
+    ejecutarAsistenteIA({
+      modo: 'agregar_partida',
+      btnId: 'btn-ai-agregar-partida',
+      textoOriginal: '➕ Agregar partida adicional',
+      textoCargando: '⏳ Calculando partida...',
+    })
+  );
 
   // Acciones PDF y WhatsApp (Barra inferior + Modal)
   document.getElementById('btn-guardar-cot').addEventListener('click', () => guardarCotizacionActual(false));
