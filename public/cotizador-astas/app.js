@@ -1658,9 +1658,51 @@ function cambiarPestana(tabId) {
 // ── ENLAZAR EVENTOS DE INTERFAZ ──────────────────────────────────────────────
 function motorPartidaAdicionalLocal(texto) {
   const t = (texto || '').toLowerCase();
+  const esCimentacion = /cimentaci[oó]n|zapata|dado|concreto|excavaci[oó]n|obra\s*civil|colado/.test(t);
   const esManoObra = /mano\s*de\s*obra|instalaci[oó]n|montaje|cuadrilla|jornada|t[eé]cnico/.test(t);
   const esGrua = /gr[uú]a|maniobra|izaje\s*pesado/.test(t);
   const esFlete = /flete|env[ií]o|traslado|transporte/.test(t);
+
+  if (esCimentacion) {
+    const mMetros = t.match(/(\d+(?:\.\d+)?)\s*(?:m|mts|metros?)/i);
+    const mPies = t.match(/(\d+(?:\.\d+)?)\s*(?:ft|pies|')/i);
+    const alturaM = mMetros ? Number(mMetros[1]) : mPies ? +(Number(mPies[1]) * 0.3048).toFixed(1) : 10;
+
+    let costo = 6800;
+    let dim = '1.00 × 1.00 × 1.20 m';
+    if (alturaM <= 8) {
+      costo = 4500;
+      dim = '0.80 × 0.80 × 1.00 m';
+    } else if (alturaM <= 12) {
+      costo = 6800;
+      dim = '1.00 × 1.00 × 1.20 m';
+    } else if (alturaM <= 15) {
+      costo = 9800;
+      dim = '1.20 × 1.20 × 1.50 m';
+    } else if (alturaM <= 20) {
+      costo = 14500;
+      dim = '1.50 × 1.50 × 1.80 m';
+    } else {
+      costo = 22000;
+      dim = '2.00 × 2.00 × 2.20 m';
+    }
+    const factor = 2.0;
+    return {
+      partidas: [{
+        categoria: 'Instalación',
+        concepto: `Cimentación y Obra Civil para Asta de ${alturaM} m (Estimado)`,
+        descripcion: `- Excavación en terreno tipo I/II y plantilla de concreto pobre\n- Dado de cimentación de ${dim} en concreto premezclado/hecho en obra f'c=250 kg/cm²\n- Habilitado y armado de acero de refuerzo con varilla corrugada y estribos\n- Nivelación y colado de canastilla de anclaje (no incluye estudio de mecánica de suelos)`,
+        cantidad: 1,
+        unidad: 'servicio',
+        costo_unitario_directo: costo,
+        factor,
+        precio_unitario_venta: +(costo * factor).toFixed(2),
+        es_estimado_ia: true,
+        nota_interna: `Estimado aproximado cimentación para ${alturaM}m (${dim}). Ajustar según tipo de suelo.`,
+      }],
+      resumen_ia: `Partida adicional de cimentación aproximada para asta de ${alturaM} m agregada sin borrar las anteriores.`,
+    };
+  }
 
   if (esManoObra && !t.includes('asta completa')) {
     const mDias = t.match(/(\d+)\s*d[ií]as?/i);
@@ -1730,10 +1772,44 @@ function motorPartidaAdicionalLocal(texto) {
     };
   }
 
-  const base = motorIngenieriaLocalCalle(texto);
+  const esConceptoEspecificoAsta =
+    (t.includes('bandera') && !t.includes('asta')) ||
+    t.includes('cable') ||
+    t.includes('driza') ||
+    t.includes('carretilla') ||
+    t.includes('polea') ||
+    t.includes('pintura') ||
+    t.includes('malacate') ||
+    t.includes('electric') ||
+    t.includes('eléctric') ||
+    t.includes('motor') ||
+    /asta\s+de\s+\d+/.test(t);
+
+  if (esConceptoEspecificoAsta) {
+    const base = motorIngenieriaLocalCalle(texto);
+    return {
+      partidas: base.partidas || [],
+      resumen_ia: `Partida(s) adicional(es) agregada(s) al final sin borrar tus partidas anteriores.`,
+    };
+  }
+
+  const titulo = (texto || 'Concepto adicional').trim().slice(0, 70);
+  const costo = 2500;
+  const factor = Number(ajustes.factor_default) || 2.0;
   return {
-    partidas: base.partidas || [],
-    resumen_ia: `Partida(s) adicional(es) agregada(s) al final sin borrar tus partidas anteriores.`,
+    partidas: [{
+      categoria: 'Instalación',
+      concepto: titulo.charAt(0).toUpperCase() + titulo.slice(1),
+      descripcion: `- Concepto adicional cotizado de forma independiente: ${texto.trim()}\n- Ajustar costo directo y especificaciones según requerimiento en obra`,
+      cantidad: 1,
+      unidad: 'servicio',
+      costo_unitario_directo: costo,
+      factor,
+      precio_unitario_venta: +(costo * factor).toFixed(2),
+      es_estimado_ia: true,
+      nota_interna: 'Partida adicional base (modo local sin API key Gemini — ajustar monto real)',
+    }],
+    resumen_ia: 'Partida adicional creada sin agregar asta bandera completa (ajusta el costo directo si lo requieres).',
   };
 }
 
