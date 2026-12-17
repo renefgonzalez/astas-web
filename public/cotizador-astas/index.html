@@ -12,7 +12,7 @@
   <link rel="icon" href="assets/favicon.ico" />
   <link rel="apple-touch-icon" href="assets/icon-astas.jpg" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=20261204-095545" />
+  <link rel="stylesheet" href="styles.css?v=20261217-141724" />
 </head>
 <body>
 
@@ -141,9 +141,19 @@
       <div class="card">
         <div class="card-header">
           <h3 class="card-title">👤 Datos del Cliente y Especificación General</h3>
-          <span id="badge-folio-actual" class="badge">COT-2026-001</span>
+          <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-convertir-oc" title="Convertir esta cotización en Orden de Compra en Firme con datos bancarios">📋 Convertir a Orden de Compra</button>
+            <span id="badge-folio-actual" class="badge">COT-2026-001</span>
+          </div>
         </div>
         <div class="grid-4">
+          <div class="field">
+            <label for="cot-tipo-doc">Tipo de Documento</label>
+            <select id="cot-tipo-doc">
+              <option value="cotizacion">📄 Cotización Comercial</option>
+              <option value="orden_compra">📋 Orden de Compra en Firme</option>
+            </select>
+          </div>
           <div class="field">
             <label for="cot-folio">Folio</label>
             <input type="text" id="cot-folio" placeholder="COT-2026-001" />
@@ -161,15 +171,15 @@
               <option value="Perdida">❌ No cerrada</option>
             </select>
           </div>
+        </div>
+
+        <div class="grid-4" style="margin-top: 0.75rem;">
           <div class="field">
             <label for="cot-ciudad">Ciudad / Destino de Obra</label>
             <input type="text" id="cot-ciudad" placeholder="Ej. Puebla, Pue. / Monterrey, N.L." />
           </div>
-        </div>
-
-        <div class="grid-3" style="margin-top: 0.75rem;">
           <div class="field">
-            <label for="cot-titulo">Título de la Cotización (Encabezado PDF)</label>
+            <label for="cot-titulo">Título del Documento (Encabezado PDF)</label>
             <input type="text" id="cot-titulo" placeholder="Ej. Cotización Asta Bandera 10m Acero al Carbón" />
           </div>
           <div class="field">
@@ -766,7 +776,7 @@
           </div>
         </div>
 
-        <h3 style="margin: 1.2rem 0 0.65rem; font-size: 0.92rem;">🏦 Datos Bancarios Opcionales (Solo salen en el PDF si marcas la casilla)</h3>
+        <h3 style="margin: 1.2rem 0 0.65rem; font-size: 0.92rem;">🏦 Datos Bancarios para Depósitos (Siempre visibles en Orden de Compra; opcional en Cotización)</h3>
         <div class="grid-4">
           <div class="field">
             <label for="aj-banco">Banco</label>
@@ -846,9 +856,9 @@
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
 
-  <script src="config.js?v=20261204-095545"></script>
-  <script src="datos-base.js?v=20261204-095545"></script>
-  <script src="pdf-generator.js?v=20261204-095545"></script>
-  <script src="app.js?v=20261204-095545"></script>
+  <script src="config.js?v=20261217-141724"></script>
+  <script src="datos-base.js?v=20261217-141724"></script>
+  <script src="pdf-generator.js?v=20261217-141724"></script>
+  <script src="app.js?v=20261217-141724"></script>
 </body>
 </html>

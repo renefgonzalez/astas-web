@@ -95,6 +95,8 @@ function crearCotizacionEnBlanco() {
       manual_override: false,
     },
     clausulas: {
+      tipo_documento: 'cotizacion',
+      folio_origen: '',
       cimentacion_canastilla: false,
       no_incluye_flete: true,
       envio_tresguerras: false,
@@ -177,10 +179,20 @@ function fusionarInsumosFaltantes() {
   return agregados;
 }
 
+function fusionarAjustesConDefaults(guardados) {
+  const merged = { ...AJUSTES_DEFAULT, ...(guardados || {}) };
+  ['banco_nombre', 'banco_titular', 'banco_clabe', 'rfc_emisor'].forEach((k) => {
+    if (!String(merged[k] || '').trim()) {
+      merged[k] = AJUSTES_DEFAULT[k];
+    }
+  });
+  return merged;
+}
+
 // ── CARGA Y SINCRONIZACIÓN CON SUPABASE ──────────────────────────────────────
 function cargarRespaldoLocal() {
   const ajLocal = JSON.parse(localStorage.getItem(STORAGE_KEYS.ajustes) || 'null');
-  if (ajLocal) ajustes = { ...AJUSTES_DEFAULT, ...ajLocal };
+  if (ajLocal) ajustes = fusionarAjustesConDefaults(ajLocal);
 
   const insLocal = JSON.parse(localStorage.getItem(STORAGE_KEYS.insumos) || 'null');
   if (Array.isArray(insLocal) && insLocal.length > 0) {
@@ -278,7 +290,7 @@ async function sincronizarDesdeSupabase() {
       cotizaciones = resCot.data;
     }
     if (!resCfg.error && resCfg.data && resCfg.data.ajustes) {
-      ajustes = { ...AJUSTES_DEFAULT, ...resCfg.data.ajustes };
+      ajustes = fusionarAjustesConDefaults(resCfg.data.ajustes);
     }
 
     guardarRespaldoLocal();
@@ -594,10 +606,47 @@ function poblarSelectorInsumosEnCotizacion() {
     .join('');
 }
 
+function esOrdenDeCompra(cot) {
+  const cl = (cot && cot.clausulas) || {};
+  return cl.tipo_documento === 'orden_compra' || /^OC-/i.test(String((cot && cot.folio) || '').trim());
+}
+
+function actualizarUITipoDocumento() {
+  const esOC = esOrdenDeCompra(cotActual);
+  const selDoc = document.getElementById('cot-tipo-doc');
+  if (selDoc) selDoc.value = esOC ? 'orden_compra' : 'cotizacion';
+  const btnConv = document.getElementById('btn-convertir-oc');
+  if (btnConv) {
+    btnConv.hidden = esOC;
+  }
+}
+
+function convertirAOrdenDeCompra(origen = null) {
+  if (origen) {
+    cotActual = JSON.parse(JSON.stringify(origen));
+    cotActual.id = uid();
+  }
+  cotActual.clausulas = cotActual.clausulas || {};
+  const folioActual = String(cotActual.folio || '').trim();
+  if (!/^OC-/i.test(folioActual)) {
+    cotActual.clausulas.folio_origen = folioActual;
+    cotActual.folio = /^COT-/i.test(folioActual)
+      ? folioActual.replace(/^COT-/i, 'OC-')
+      : `OC-${folioActual || new Date().getFullYear() + '-001'}`;
+  }
+  cotActual.clausulas.tipo_documento = 'orden_compra';
+  cotActual.clausulas.mostrar_datos_bancarios = true;
+  cotActual.estado = 'Aprobada';
+  volcarCotizacionAInputs();
+  cambiarPestana('cotizar');
+  mostrarToast(`Convertida a Orden de Compra ${cotActual.folio} con datos bancarios`);
+}
+
 function volcarCotizacionAInputs() {
   document.getElementById('cot-folio').value = cotActual.folio || '';
   document.getElementById('cot-fecha').value = cotActual.fecha || hoyISO();
   document.getElementById('cot-estado').value = cotActual.estado || 'Enviada';
+  actualizarUITipoDocumento();
   document.getElementById('cot-ciudad').value = cotActual.cliente_ciudad || '';
   document.getElementById('cot-titulo').value = cotActual.titulo_proyecto || '';
   document.getElementById('cot-cliente').value = cotActual.cliente_nombre || '';
@@ -919,11 +968,15 @@ function renderHistorial() {
 
   tbody.innerHTML = lista
     .map((c) => {
+      const esOC = esOrdenDeCompra(c);
       const badgeCls =
         c.estado === 'Aprobada' ? 'badge-ok' : c.estado === 'Perdida' ? 'badge-danger' : 'badge';
+      const tipoBadge = esOC
+        ? '<span class="badge badge-ok" style="margin-left:0.3rem;">OC</span>'
+        : '';
       return `
       <tr>
-        <td><strong>${escaparHTML(c.folio)}</strong><br/><span style="font-size:0.75rem;color:var(--muted);">${escaparHTML(c.fecha)}</span></td>
+        <td><strong>${escaparHTML(c.folio)}</strong>${tipoBadge}<br/><span style="font-size:0.75rem;color:var(--muted);">${escaparHTML(c.fecha)}</span></td>
         <td><strong>${escaparHTML(c.titulo_proyecto)}</strong><br/><span style="font-size:0.78rem;color:var(--muted);">${escaparHTML(c.cliente_empresa || c.cliente_nombre)} ${c.cliente_ciudad ? '· ' + escaparHTML(c.cliente_ciudad) : ''}</span></td>
         <td style="font-size:0.78rem;">${escaparHTML(c.material_principal)}<br/><span style="color:var(--muted);">${escaparHTML(c.tipo_pintura)} (${escaparHTML(c.color_acabado)})</span></td>
         <td><strong>${moneda(c.total)}</strong></td>
@@ -933,6 +986,7 @@ function renderHistorial() {
           <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
             <button type="button" class="btn btn-secondary btn-sm" data-cargar="${escaparAttr(c.folio)}">Abrir</button>
             <button type="button" class="btn btn-primary btn-sm" data-pdfhist="${escaparAttr(c.folio)}">PDF</button>
+            ${esOC ? '' : `<button type="button" class="btn btn-secondary btn-sm" data-ordencompra="${escaparAttr(c.folio)}" title="Convertir en Orden de Compra en Firme con datos bancarios">📋 Orden de Compra</button>`}
             <button type="button" class="btn btn-secondary btn-sm" data-duplicar="${escaparAttr(c.folio)}">Duplicar</button>
           </div>
         </td>
@@ -955,6 +1009,13 @@ function renderHistorial() {
     b.addEventListener('click', async () => {
       const encontrada = cotizaciones.find((x) => x.folio === b.dataset.pdfhist);
       if (encontrada) await descargarCotizacionPDF(encontrada, ajustes);
+    });
+  });
+
+  tbody.querySelectorAll('[data-ordencompra]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const encontrada = cotizaciones.find((x) => x.folio === b.dataset.ordencompra);
+      if (encontrada) convertirAOrdenDeCompra(encontrada);
     });
   });
 
@@ -1866,6 +1927,28 @@ function enlazarEventosUI() {
       recalcularTotalesCotizacion();
     });
   });
+
+  // Selector de tipo de documento (Cotización vs Orden de Compra en Firme)
+  const selTipoDoc = document.getElementById('cot-tipo-doc');
+  if (selTipoDoc) {
+    selTipoDoc.addEventListener('change', () => {
+      cotActual.clausulas = cotActual.clausulas || {};
+      if (selTipoDoc.value === 'orden_compra') {
+        convertirAOrdenDeCompra(null);
+      } else {
+        cotActual.clausulas.tipo_documento = 'cotizacion';
+        if (/^OC-/i.test(String(cotActual.folio || ''))) {
+          cotActual.folio = cotActual.clausulas.folio_origen || String(cotActual.folio).replace(/^OC-/i, 'COT-');
+        }
+        volcarCotizacionAInputs();
+      }
+    });
+  }
+
+  const btnConvertirOC = document.getElementById('btn-convertir-oc');
+  if (btnConvertirOC) {
+    btnConvertirOC.addEventListener('click', () => convertirAOrdenDeCompra(null));
+  }
 
   // Selector de tipo de cotización (venta asta, mantenimiento, izaje, artículo)
   const selTipoCot = document.getElementById('cot-tipo');

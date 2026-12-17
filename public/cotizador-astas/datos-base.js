@@ -28,12 +28,12 @@ const AJUSTES_DEFAULT = {
   hotel_noche_default: 1900,
   factor_viaje_default: 1.35,
   dias_alerta_acero: 18, // Aviso quincenal/mensual para refrescar precios de acero
-  // Datos bancarios opcionales (solo aparecen en el PDF si se activa el switch)
-  banco_nombre: '',
+  // Datos bancarios (se imprimen siempre en Orden de Compra y opcionalmente en Cotización)
+  banco_nombre: 'Hey Banco (Banregio Grupo Financiero)',
   banco_titular: 'René Félix González Granados',
-  banco_clabe: '',
+  banco_clabe: '167180000008403598',
   banco_cuenta: '',
-  rfc_emisor: '',
+  rfc_emisor: 'GOGR770421AF7',
   consecutivo_folio: 1,
 };
 

@@ -48,10 +48,33 @@ function formatearFechaLargaMX(fechaISO) {
   return `${String(hoy.getDate()).padStart(2, '0')} de ${meses[hoy.getMonth()]} de ${hoy.getFullYear()}`;
 }
 
+function esOrdenCompraPDF(cot) {
+  const cl = (cot && cot.clausulas) || {};
+  return (
+    cl.tipo_documento === 'orden_compra' ||
+    (cot && cot.tipo_documento === 'orden_compra') ||
+    /^OC-/i.test(String((cot && cot.folio) || '').trim())
+  );
+}
+
+function obtenerDatosBancariosPDF(ajustes) {
+  const aj = ajustes || {};
+  return {
+    banco: aj.banco_nombre || 'Hey Banco (Banregio Grupo Financiero)',
+    titular: aj.banco_titular || 'René Félix González Granados',
+    clabe: aj.banco_clabe || '167180000008403598',
+    cuenta: aj.banco_cuenta || '',
+    rfc: aj.rfc_emisor || 'GOGR770421AF7',
+  };
+}
+
 async function construirDocumentoPDF(cot, ajustes) {
   await asegurarLogosCargados();
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const esOC = esOrdenCompraPDF(cot);
+  const cl = cot.clausulas || {};
+  const folioOrigen = cl.folio_origen || cot.folio_origen || '';
 
   const pageW = doc.internal.pageSize.getWidth();  // 215.9 mm
   const pageH = doc.internal.pageSize.getHeight(); // 279.4 mm
@@ -103,16 +126,25 @@ async function construirDocumentoPDF(cot, ajustes) {
   doc.setTextColor(147, 197, 253);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  doc.text('COTIZACIÓN COMERCIAL', pageW - marginX - 29, 11.5, { align: 'center' });
+  doc.text(esOC ? 'ORDEN DE COMPRA EN FIRME' : 'COTIZACIÓN COMERCIAL', pageW - marginX - 29, 11.5, { align: 'center' });
 
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(12);
-  doc.text(cot.folio || 'COT-2026-001', pageW - marginX - 29, 18.2, { align: 'center' });
+  doc.text(cot.folio || (esOC ? 'OC-2026-001' : 'COT-2026-001'), pageW - marginX - 29, 18.2, { align: 'center' });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(203, 213, 225);
-  doc.text(`Vigencia: ${cot.vigencia_dias || 30} días naturales`, pageW - marginX - 29, 24, { align: 'center' });
+  doc.text(
+    esOC
+      ? folioOrigen
+        ? `Ref. Cotización: ${folioOrigen}`
+        : `Entrega: ${cot.tiempo_entrega ? '10-15 días háb.' : 'A convenir'}`
+      : `Vigencia: ${cot.vigencia_dias || 30} días naturales`,
+    pageW - marginX - 29,
+    24,
+    { align: 'center' }
+  );
   doc.text(`Anticipo: ${cot.anticipo_pct || 75}%`, pageW - marginX - 29, 28.8, { align: 'center' });
 
   let cursorY = 46;
@@ -283,7 +315,9 @@ async function construirDocumentoPDF(cot, ajustes) {
   doc.setFontSize(8.6);
   doc.setTextColor(...SLATE);
   doc.text(
-    'Por medio de la presente ponemos a su amable consideración la siguiente propuesta técnica y económica:',
+    esOC
+      ? `Por medio de la presente se formaliza la presente Orden de Compra en Firme${folioOrigen ? ` derivada de la cotización ${folioOrigen}` : ''}, bajo los siguientes conceptos, precios y condiciones:`
+      : 'Por medio de la presente ponemos a su amable consideración la siguiente propuesta técnica y económica:',
     marginX,
     cursorY
   );
@@ -428,15 +462,20 @@ async function construirDocumentoPDF(cot, ajustes) {
 
   // Lista de Cláusulas Comerciales y Técnicas a la izquierda
   const notasW = contentW - totW - 6;
-  const cl = cot.clausulas || {};
   const listaNotas = [];
 
   listaNotas.push(
-    `• Condiciones de pago: ${anticipoPct}% de anticipo (${formatoMonedaPDF(montoAnticipo)}) al autorizar pedido y ${saldoPct}% (${formatoMonedaPDF(montoSaldo)}) contra aviso de entrega / término.`
+    `• Condiciones de pago: ${anticipoPct}% de anticipo (${formatoMonedaPDF(montoAnticipo)}) al autorizar ${esOC ? 'esta Orden de Compra' : 'pedido'} y ${saldoPct}% (${formatoMonedaPDF(montoSaldo)}) contra aviso de entrega / término.`
   );
-  listaNotas.push(
-    `• Vigencia de la cotización: ${cot.vigencia_dias || 30} días naturales (sujeta a variaciones en el precio del acero posterior a esta fecha).`
-  );
+  if (esOC) {
+    listaNotas.push(
+      '• Orden de Compra en Firme: Condiciones y precios autorizados una vez confirmado el depósito del anticipo.'
+    );
+  } else {
+    listaNotas.push(
+      `• Vigencia de la cotización: ${cot.vigencia_dias || 30} días naturales (sujeta a variaciones en el precio del acero posterior a esta fecha).`
+    );
+  }
   if (cot.tiempo_entrega) {
     listaNotas.push(`• Tiempo estimado de entrega: ${cot.tiempo_entrega}.`);
   }
@@ -490,36 +529,46 @@ async function construirDocumentoPDF(cot, ajustes) {
 
   cursorY = Math.max(notaY + 2, cursorY + 42);
 
-  // Datos bancarios opcionales
-  if (cl.mostrar_datos_bancarios && (ajustes.banco_clabe || ajustes.banco_cuenta)) {
-    if (cursorY > pageH - 44) {
+  // Datos bancarios (obligatorios en Orden de Compra; opcionales en Cotización)
+  const banco = obtenerDatosBancariosPDF(ajustes);
+  if ((esOC || cl.mostrar_datos_bancarios) && (banco.clabe || banco.cuenta)) {
+    if (cursorY > pageH - 46) {
       doc.addPage();
       cursorY = 18;
     }
     doc.setFillColor(239, 246, 255);
-    doc.setDrawColor(147, 197, 253);
-    doc.roundedRect(marginX, cursorY, contentW, 13, 1.5, 1.5, 'FD');
+    doc.setDrawColor(29, 78, 216);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(marginX, cursorY, contentW, 17, 1.8, 1.8, 'FD');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.8);
+    doc.setFontSize(8);
     doc.setTextColor(...BLUE);
-    doc.text('DATOS BANCARIOS PARA DEPÓSITO / TRANSFERENCIA:', marginX + 3, cursorY + 5);
+    doc.text('DATOS BANCARIOS PARA DEPÓSITO / TRANSFERENCIA (SPEI):', marginX + 3.5, cursorY + 5);
     doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
     doc.setTextColor(...NAVY);
-    const infoBanco = [
-      ajustes.banco_nombre ? `Banco: ${ajustes.banco_nombre}` : '',
-      ajustes.banco_titular ? `Titular: ${ajustes.banco_titular}` : '',
-      ajustes.banco_clabe ? `CLABE: ${ajustes.banco_clabe}` : '',
-      ajustes.banco_cuenta ? `Cuenta: ${ajustes.banco_cuenta}` : '',
-      ajustes.rfc_emisor ? `RFC: ${ajustes.rfc_emisor}` : '',
+    const lineaBanco1 = [
+      banco.banco ? `Banco: ${banco.banco}` : '',
+      banco.titular ? `Titular: ${banco.titular}` : '',
+      banco.rfc ? `RFC: ${banco.rfc}` : '',
     ]
       .filter(Boolean)
       .join('   |   ');
-    doc.text(infoBanco, marginX + 3, cursorY + 9.8);
-    cursorY += 16;
+    const lineaBanco2 = [
+      banco.clabe ? `CLABE Interbancaria: ${banco.clabe}` : '',
+      banco.cuenta ? `Cuenta: ${banco.cuenta}` : '',
+      `Concepto: ${cot.folio || 'ASTAS'}`,
+    ]
+      .filter(Boolean)
+      .join('   |   ');
+    doc.text(lineaBanco1, marginX + 3.5, cursorY + 10);
+    doc.setFont('helvetica', 'bold');
+    doc.text(lineaBanco2, marginX + 3.5, cursorY + 14.5);
+    cursorY += 20;
   }
 
   // ── 6. DESPEDIDA Y FIRMA EJECUTIVA ─────────────────────────────────────────
-  if (cursorY > pageH - 34) {
+  if (cursorY > pageH - 36) {
     doc.addPage();
     cursorY = 20;
   }
@@ -527,7 +576,9 @@ async function construirDocumentoPDF(cot, ajustes) {
   doc.setFontSize(8.4);
   doc.setTextColor(...SLATE);
   doc.text(
-    'Sin otro particular por el momento, agradecemos su preferencia y quedamos a sus órdenes para cualquier duda o comentario.',
+    esOC
+      ? 'Favor de enviar su comprobante de transferencia al Tel/WA 56-6004-0372 o correo para confirmar el depósito e iniciar programación.'
+      : 'Sin otro particular por el momento, agradecemos su preferencia y quedamos a sus órdenes para cualquier duda o comentario.',
     marginX,
     cursorY + 3
   );
@@ -535,22 +586,41 @@ async function construirDocumentoPDF(cot, ajustes) {
   const firmaY = Math.max(cursorY + 17, pageH - 27);
   doc.setDrawColor(...NAVY);
   doc.setLineWidth(0.4);
-  doc.line(pageW / 2 - 38, firmaY, pageW / 2 + 38, firmaY);
+  if (esOC) {
+    const izqCX = marginX + contentW * 0.25;
+    const derCX = marginX + contentW * 0.75;
+    doc.line(izqCX - 34, firmaY, izqCX + 34, firmaY);
+    doc.line(derCX - 34, firmaY, derCX + 34, firmaY);
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(...NAVY);
-  doc.text(ajustes.director_nombre || 'Lic. René Félix González Granados', pageW / 2, firmaY + 4.8, { align: 'center' });
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...NAVY);
+    doc.text(ajustes.director_nombre || 'Lic. René Félix González Granados', izqCX, firmaY + 4.5, { align: 'center' });
+    doc.text((cot.cliente_nombre && cot.cliente_nombre !== 'A quien corresponda') ? cot.cliente_nombre : 'Autorización del Cliente', derCX, firmaY + 4.5, { align: 'center' });
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(...SLATE);
-  doc.text(
-    `${ajustes.director_cargo || 'Dirección General'} · ${ajustes.empresa_nombre || 'Astas y Mantenimiento'}`,
-    pageW / 2,
-    firmaY + 9,
-    { align: 'center' }
-  );
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(...SLATE);
+    doc.text(`${ajustes.director_cargo || 'Dirección General'} · ${ajustes.empresa_nombre || 'Astas y Mantenimiento'}`, izqCX, firmaY + 8.8, { align: 'center' });
+    doc.text(`Autorización Orden de Compra · ${cot.cliente_empresa || 'Cliente'}`, derCX, firmaY + 8.8, { align: 'center' });
+  } else {
+    doc.line(pageW / 2 - 38, firmaY, pageW / 2 + 38, firmaY);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...NAVY);
+    doc.text(ajustes.director_nombre || 'Lic. René Félix González Granados', pageW / 2, firmaY + 4.8, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...SLATE);
+    doc.text(
+      `${ajustes.director_cargo || 'Dirección General'} · ${ajustes.empresa_nombre || 'Astas y Mantenimiento'}`,
+      pageW / 2,
+      firmaY + 9,
+      { align: 'center' }
+    );
+  }
 
   // Barra de pie de página en todas las hojas
   const totalPages = doc.internal.getNumberOfPages();
@@ -577,7 +647,8 @@ function nombreArchivoPDF(cot) {
     .replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 28);
-  return `Cotizacion_${cot.folio || 'ASTAS'}_${clienteSlug || 'Cliente'}.pdf`;
+  const prefijo = esOrdenCompraPDF(cot) ? 'Orden_de_Compra' : 'Cotizacion';
+  return `${prefijo}_${cot.folio || 'ASTAS'}_${clienteSlug || 'Cliente'}.pdf`;
 }
 
 async function descargarCotizacionPDF(cot, ajustes) {
@@ -606,9 +677,13 @@ async function compartirCotizacionWhatsApp(cot, ajustes) {
     : tipoCot === 'articulo'
     ? `• Material / Artículo: ${cot.subtipo_servicio || cot.material_principal}`
     : `• Material: ${cot.material_principal}`;
+  const esOC = esOrdenCompraPDF(cot);
+  const banco = obtenerDatosBancariosPDF(ajustes);
   const ocultarAcabadoWA = !!(cot.clausulas && cot.clausulas.ocultar_acabado_color);
   const lineaAcabadoWA = ocultarAcabadoWA ? '' : `\n• Acabado: ${cot.tipo_pintura} (${cot.color_acabado})`;
-  const mensajeWA = `Buen día${cot.cliente_nombre && cot.cliente_nombre !== 'A quien corresponda' ? ' ' + cot.cliente_nombre : ''}. Le comparto la cotización *${cot.folio}* referente a *${cot.titulo_proyecto}* por un total de *${formatoMonedaPDF(cot.total)} MXN* (IVA incluido).\n\n${etiquetaLinea1}${lineaAcabadoWA}\n• Anticipo (${cot.anticipo_pct || 75}%): ${anticipoMonto}\n• Vigencia: ${cot.vigencia_dias || 30} días naturales.\n\nQuedo atento a sus comentarios.\n*Lic. René Félix González Granados*\nAstas y Mantenimiento`;
+  const mensajeWA = esOC
+    ? `Buen día${cot.cliente_nombre && cot.cliente_nombre !== 'A quien corresponda' ? ' ' + cot.cliente_nombre : ''}. Le comparto la *Orden de Compra en Firme ${cot.folio}* referente a *${cot.titulo_proyecto}* por un total de *${formatoMonedaPDF(cot.total)} MXN* (IVA incluido).\n\n${etiquetaLinea1}${lineaAcabadoWA}\n• Anticipo (${cot.anticipo_pct || 75}%): ${anticipoMonto}\n• *Datos para transferencia:* ${banco.banco} | CLABE: ${banco.clabe} | Titular: ${banco.titular}\n\nQuedo atento a su comprobante para iniciar programación.\n*Lic. René Félix González Granados*\nAstas y Mantenimiento`
+    : `Buen día${cot.cliente_nombre && cot.cliente_nombre !== 'A quien corresponda' ? ' ' + cot.cliente_nombre : ''}. Le comparto la cotización *${cot.folio}* referente a *${cot.titulo_proyecto}* por un total de *${formatoMonedaPDF(cot.total)} MXN* (IVA incluido).\n\n${etiquetaLinea1}${lineaAcabadoWA}\n• Anticipo (${cot.anticipo_pct || 75}%): ${anticipoMonto}\n• Vigencia: ${cot.vigencia_dias || 30} días naturales.\n\nQuedo atento a sus comentarios.\n*Lic. René Félix González Granados*\nAstas y Mantenimiento`;
 
   // En iPhone / Android modernos: abre hoja nativa de compartir con el PDF adjunto directo a WhatsApp
   if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
